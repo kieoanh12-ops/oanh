@@ -1,1 +1,283 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chấm Điểm Phát Âm Tiếng Trung</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 500px;
+            text-align: center;
+        }
+        h1 {
+            color: #2c3e50;
+            font-size: 24px;
+            margin-bottom: 25px;
+        }
+        .flashcard {
+            background-color: #f8f9fa;
+            border: 2px solid #e9ecef;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            min-height: 150px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .chinese {
+            font-size: 42px;
+            color: #2c3e50;
+            font-weight: bold;
+            margin: 0 0 10px 0;
+            letter-spacing: 2px;
+        }
+        .pinyin {
+            font-size: 18px;
+            color: #e74c3c;
+            margin: 0 0 8px 0;
+            font-weight: 500;
+        }
+        .meaning {
+            font-size: 16px;
+            color: #7f8c8d;
+            font-style: italic;
+            margin: 0;
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        #btn-speak {
+            background-color: #2ecc71;
+            color: white;
+        }
+        #btn-speak.recording {
+            background-color: #e74c3c;
+            animation: pulse 1.5s infinite;
+        }
+        #btn-next {
+            background-color: #3498db;
+            color: white;
+        }
+        button:hover {
+            opacity: 0.9;
+            transform: translateY(-1px);
+        }
+        button:disabled {
+            background-color: #bdc3c7 !important;
+            cursor: not-allowed;
+        }
+        .result-box {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            background-color: #f8f9fa;
+            text-align: left;
+            display: none;
+        }
+        .score {
+            font-size: 20px;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
 
+<div class="container">
+    <h1>Phát Âm Tiếng Trung Chuẩn Google</h1>
+    
+    <div class="flashcard">
+        <p class="chinese" id="txt-chinese">你好</p>
+        <p class="pinyin" id="txt-pinyin">nǐ hǎo</p>
+        <p class="meaning" id="txt-meaning">Xin chào</p>
+    </div>
+
+    <div class="btn-group">
+        <button id="btn-speak" onclick="toggleRecognition()">Bắt đầu nói</button>
+        <button id="btn-next" onclick="nextSentence()">Đổi câu khác</button>
+    </div>
+
+    <div class="result-box" id="result-box">
+        <div class="score" id="txt-score">Điểm số: --</div>
+        <p><strong>Bạn đã nói:</strong> <span id="txt-user-speech" style="color: #2980b9;"></span></p>
+        <p id="txt-feedback" style="font-size: 14px; margin: 5px 0 0 0;"></p>
+    </div>
+</div>
+
+<script>
+    // Danh sách câu hỏi mẫu (Chữ Hán, Pinyin chuẩn, Nghĩa)
+    const sentenceBank = [
+        { zh: "你好", py: "nǐ hǎo", vi: "Xin chào" },
+        { zh: "谢谢你", py: "xièxie nǐ", vi: "Cảm ơn bạn" },
+        { zh: "我想学汉语", py: "wǒ xiǎng xué hànyǔ", vi: "Tôi muốn học tiếng Trung" },
+        { zh: "今天天气很好", py: "jīntiān tiānqì hěn hǎo", vi: "Hôm nay thời tiết rất đẹp" },
+        { zh: "你吃饭了吗", py: "nǐ chīfàn le ma", vi: "Bạn ăn cơm chưa?" },
+        { zh: "中国很大", py: "zhōngguó hěn dà", vi: "Trung Quốc rất lớn" },
+        { zh: "一动不动", py: "yí dòng bú dòng", vi: "Bất động / Không nhúc nhích" }
+    ];
+
+    let currentIndex = 0;
+    let recognition;
+    let isRecording = false;
+
+    // Khởi tạo Web Speech API (Google Speech Recognition)
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'zh-CN'; // Đặt ngôn ngữ nhận diện là tiếng Trung Quốc đại lục
+        recognition.continuous = false; // Nhận diện theo câu ngắn, tự dừng khi dứt câu
+        recognition.interimResults = false; // Chỉ trả về kết quả cuối cùng
+
+        // Xử lý khi có kết quả trả về từ Google
+        recognition.onresult = function(event) {
+            const userSpeech = event.results[0][0].transcript;
+            const confidence = event.results[0][0].confidence; // Độ tự tin của Google (0 đến 1)
+            
+            analyzeSpeech(userSpeech, confidence);
+        };
+
+        // Xử lý khi kết thúc nhận diện (dù thành công hay lỗi)
+        recognition.onend = function() {
+            stopRecordingState();
+        };
+
+        recognition.onerror = function(event) {
+            console.error("Lỗi nhận diện:", event.error);
+            alert("Có lỗi xảy ra hoặc trình duyệt không nghe thấy gì. Hãy thử lại!");
+            stopRecordingState();
+        };
+    } else {
+        alert("Trình duyệt của bạn không hỗ trợ nhận diện giọng nói của Google. Hãy dùng Google Chrome hoặc MS Edge nhé!");
+    }
+
+    // Hàm bắt đầu / dừng nói khi bấm nút
+    function toggleRecognition() {
+        if (!recognition) return;
+
+        if (!isRecording) {
+            // Bắt đầu lắng nghe
+            isRecording = true;
+            document.getElementById("btn-speak").innerText = "Đang lắng nghe... Bấm để dừng";
+            document.getElementById("btn-speak").classList.add("recording");
+            document.getElementById("btn-next").disabled = true;
+            document.getElementById("result-box").style.display = "none";
+            
+            recognition.start();
+        } else {
+            // Chủ động dừng nói trước khi hệ thống tự ngắt
+            recognition.stop();
+        }
+    }
+
+    function stopRecordingState() {
+        isRecording = false;
+        document.getElementById("btn-speak").innerText = "Bắt đầu nói";
+        document.getElementById("btn-speak").classList.remove("recording");
+        document.getElementById("btn-next").disabled = false;
+    }
+
+    // Hàm so sánh và chấm điểm phát âm
+    function analyzeSpeech(userSpeech, googleConfidence) {
+        const currentTarget = sentenceBank[currentIndex].zh;
+        
+        // Làm sạch chuỗi (xóa dấu câu để so sánh chính xác hơn)
+        const cleanTarget = currentTarget.replace(/[，。？！、]/g, "");
+        const cleanUser = userSpeech.replace(/[，。？！、]/g, "");
+
+        document.getElementById("txt-user-speech").innerText = userSpeech;
+        document.getElementById("result-box").style.display = "block";
+
+        let score = 0;
+        let feedback = "";
+
+        if (cleanUser === cleanTarget) {
+            // Nếu khớp hoàn toàn ký tự, dựa vào độ tự tin của Google để chấm điểm từ 90 - 100
+            score = Math.round(90 + (googleConfidence * 10));
+            feedback = "🔥 Tuyệt vời! Phát âm rất chuẩn xác.";
+        } else {
+            // Nếu không khớp hoàn toàn, tính toán số ký tự đúng
+            let correctChars = 0;
+            for (let char of cleanUser) {
+                if (cleanTarget.includes(char)) {
+                    correctChars++;
+                }
+            }
+            
+            // Tính tỷ lệ phần trăm khớp ký tự
+            let matchRatio = correctChars / cleanTarget.length;
+            if (matchRatio > 1) matchRatio = 1;
+
+            score = Math.round(matchRatio * 85); // Tối đa 85 điểm nếu lệch chữ
+            
+            if (score >= 70) {
+                feedback = "👍 Khá tốt, người Trung Quốc có thể hiểu được.";
+            } else if (score >= 50) {
+                feedback = "✍️ Tạm ổn, cần chú ý bật hơi hoặc thanh điệu rõ hơn.";
+            } else {
+                feedback = "❌ Phát âm chưa chính xác, hãy nghe lại và thử lại nhé.";
+            }
+        }
+
+        // Đổi màu hiển thị điểm số
+        const scoreElement = document.getElementById("txt-score");
+        scoreElement.innerText = `Điểm số: ${score} / 100`;
+        if (score >= 80) scoreElement.style.color = "#2ecc71";
+        else if (score >= 60) scoreElement.style.color = "#f39c12";
+        else scoreElement.style.color = "#e74c3c";
+
+        document.getElementById("txt-feedback").innerText = feedback;
+    }
+
+    // Hàm chuyển sang câu tiếp theo
+    function nextSentence() {
+        currentIndex = (currentIndex + 1) % sentenceBank.length;
+        
+        // Cập nhật giao diện câu mới
+        document.getElementById("txt-chinese").innerText = sentenceBank[currentIndex].zh;
+        document.getElementById("txt-pinyin").innerText = sentenceBank[currentIndex].py;
+        document.getElementById("txt-meaning").innerText = sentenceBank[currentIndex].vi;
+        
+        // Ẩn bảng kết quả cũ
+        document.getElementById("result-box").style.display = "none";
+    }
+
+    // Khởi tạo câu đầu tiên khi tải trang
+    nextSentence();
+</script>
+
+</body>
+</html>
